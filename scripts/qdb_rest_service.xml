@@ -1,6 +1,7 @@
 <service>
   <id>qdb_rest</id>
   <name>QuasarDB REST API</name>
+  <description>Provides REST API access to QuasarDB.</description>
   <executable>%BASE%\qdb_rest.exe</executable>
   <arguments>--config "%BASE%\..\conf\qdb_rest.yaml"</arguments>
   <startmode>Automatic</startmode>
