@@ -316,7 +316,7 @@ begin
     StringChangeEx(Xml, '</arguments>',
       ' --cluster-public-key-file "%BASE%\..\share\qdb\cluster_public.key"' +
       ' --cluster-user-security-file "%BASE%\..\conf\qdb_rest_private.key"</arguments>', True);
-  if not SaveStringToFile(FileName, Utf8Encode(Xml), False) then
+  if not SaveStringsToUTF8File(FileName, [Xml], False) then
     RaiseException('Cannot write ' + FileName);
 end;
 
