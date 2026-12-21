@@ -5,14 +5,16 @@ label: "{name}"
 step_id: package
 
 commands:
+  - echo "+++ Prepare WinSW"
+  - powershell -file scripts\cicd\prepare_winsw.ps1
   - echo "+++ Sign packages"
   - powershell -file qdb-code-signing\windows_package_sign.ps1
   - echo "+++ Build installer"
   - powershell -file scripts\cicd\build_installer.ps1
   - echo "+++ Sign installer"
   - powershell -file qdb-code-signing\windows_installer_sign.ps1
-  - echo "+++ Verify signature"
-  - powershell -file scripts\cicd\verify_signature.ps1 -Path *.exe
+  - echo "+++ Verify package and installer signatures"
+  - powershell -Command ".\scripts\cicd\verify_signature.ps1 -Path '*.exe','qdb\bin\*.exe','qdb\bin\*.dll'"
 
 
 plugins:

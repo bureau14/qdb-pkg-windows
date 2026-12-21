@@ -70,7 +70,7 @@ Name: qdbd;   Description: "Server (qdbd)";                   Types: full server
 Name: utils;  Description: "Utilities (qdbsh...)";            Types: full client;
 Name: api;    Description: "C API (qdb_api.dll)";             Types: full client;
 Name: doc;    Description: "Documentation";                   Types: full server client;
-Name: rest;  Description: "REST API & Dashboard (qdb_rest)";  Types: full server;
+Name: rest;  Description: "REST API (qdb_rest)";  Types: full server;
 
 [Dirs]
 Components: qdbd;     Name: "{app}\share\qdb";      Flags: uninsneveruninstall
@@ -93,27 +93,28 @@ Components: utils;    Source: "{#QdbOutputDir}\bin\qdb_csv_generator.exe";    De
 Components: utils;    Source: "{#QdbOutputDir}\bin\qdb_export.exe";           DestDir: "{app}\bin";     Flags: ignoreversion;
 Components: utils;    Source: "{#QdbOutputDir}\bin\qdb_import.exe";           DestDir: "{app}\bin";     Flags: ignoreversion;
 Components: doc;      Source: "{#QdbOutputDir}\share\doc\qdb\*";              DestDir: "{app}\doc";     Flags: recursesubdirs;
+; Server installations can select REST without the system-wide C API.
+Components: rest;     Source: "{#QdbOutputDir}\bin\qdb_api.dll";              DestDir: "{app}\bin";     Flags: ignoreversion;
+Components: rest;     Source: "{#QdbOutputDir}\bin\duckdb.dll";               DestDir: "{app}\bin";     Flags: ignoreversion;
 Components: rest;     Source: "{#QdbOutputDir}\bin\qdb_rest.exe";             DestDir: "{app}\bin";     Flags: ignoreversion;
 Components: rest;     Source: "{#QdbOutputDir}\bin\qdb_rest_service.exe";     DestDir: "{app}\bin";     Flags: ignoreversion;
-Components: rest;     Source: "{#QdbOutputDir}\bin\openssl.exe";              DestDir: "{app}\bin";     Flags: deleteafterinstall;
-Components: rest;     Source: "{#QdbOutputDir}\bin\libeay32.dll";             DestDir: "{app}\bin";     Flags: deleteafterinstall;
-Components: rest;     Source: "{#QdbOutputDir}\bin\ssleay32.dll";             DestDir: "{app}\bin";     Flags: deleteafterinstall;
-Components: rest;     Source: "{#QdbOutputDir}\etc\openssl.conf";             DestDir: "{app}";         Flags: deleteafterinstall;
-Components: rest;     Source: "{#QdbOutputDir}\etc\qdb_rest.conf.sample";     DestDir: "{app}\conf";    Flags: recursesubdirs;       AfterInstall: ConfigureQdbRestDefault(ExpandConstant('{app}\conf\qdb_rest.conf.sample'))
-Components: rest;     Source: "{#QdbOutputDir}\assets\*";                     DestDir: "{app}\assets";  Flags: recursesubdirs;
+Components: rest;     Source: "scripts\qdb_rest_service.xml";                DestDir: "{app}\bin";     Flags: ignoreversion; AfterInstall: ConfigureRestService()
+Components: rest;     Source: "scripts\WinSW-LICENSE.txt";                   DestDir: "{app}\doc";     Flags: ignoreversion;
+Components: rest;     Source: "{#QdbOutputDir}\etc\qdb_rest.yaml";            DestDir: "{app}\conf";    Flags: onlyifdoesntexist uninsneveruninstall;
 
 [Run]
-Components: utils; StatusMsg: "Adding shell user";          Filename: "cmd"; Parameters: "/c ""copy /Y ""{app}\conf\users.conf"" ""{app}\conf\users.conf.bak""";  AfterInstall: AddUsers(); Flags: runascurrentuser runhidden
+Components: qdbd; StatusMsg: "Backing up cluster users";          Filename: "cmd"; Parameters: "/c ""copy /Y ""{app}\conf\users.conf"" ""{app}\conf\users.conf.bak""";  Check: FileExists(ExpandConstant('{app}\conf\users.conf')); Flags: runascurrentuser runhidden
 
 Components: qdbd;  StatusMsg: "Generating cluster key";         Filename: "{app}\bin\qdb_cluster_keygen.exe"; Parameters: "-p ""{app}\share\qdb\cluster_public.key"" -s ""{app}\conf\cluster_private.key"""; Check: not FileExists(ExpandConstant('{app}\share\qdb\cluster_public.key')); Flags: runascurrentuser runhidden
 
-Components: qdbd;     StatusMsg: "Install Server";              Filename: "{app}\bin\qdb_service.exe";        Parameters: "/install"; Flags: runascurrentuser runhidden
+Components: qdbd;     StatusMsg: "Install Server";              Filename: "{app}\bin\qdb_service.exe";        Parameters: "/install"; BeforeInstall: AddUsers(); Flags: runascurrentuser runhidden
 
-Components: qdbd;  StatusMsg: "Grant access to conf directory"; Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /grant:r LocalService:(OI)(CI)RX";  Flags: runascurrentuser runhidden
-Components: qdbd;  StatusMsg: "Grant access to conf directory"; Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /grant:r Administrators:(OI)(CI)F"; Flags: runascurrentuser runhidden
-Components: qdbd;  StatusMsg: "Secure conf directory";          Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /inheritance:r";                    Flags: runascurrentuser runhidden
+; The SIDs identify LocalService and Administrators on every Windows locale.
+Components: qdbd or rest;  StatusMsg: "Grant access to conf directory"; Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /grant:r *S-1-5-19:(OI)(CI)RX";  Flags: runascurrentuser runhidden
+Components: qdbd or rest;  StatusMsg: "Grant access to conf directory"; Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /grant:r *S-1-5-32-544:(OI)(CI)F"; Flags: runascurrentuser runhidden
+Components: qdbd or rest;  StatusMsg: "Secure conf directory";          Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /inheritance:r";                    Flags: runascurrentuser runhidden
 
-Components: qdbd;  StatusMsg: "Grant access to log directory";  Filename: "{sys}\icacls.exe";  Parameters: """{code:GetQdbDir|log}"" /grant:r LocalService:(OI)(CI)F";      Flags: runascurrentuser runhidden
+Components: qdbd or rest;  StatusMsg: "Grant access to log directory";  Filename: "{sys}\icacls.exe";  Parameters: """{code:GetQdbDir|log}"" /grant:r *S-1-5-19:(OI)(CI)F";      Flags: runascurrentuser runhidden
 Components: qdbd;  StatusMsg: "Grant access to db directory";   Filename: "{sys}\icacls.exe";  Parameters: """{code:GetQdbDir|db}""  /grant:r LocalService:(OI)(CI)F";      Flags: runascurrentuser runhidden
 
 Components: qdbd;  StatusMsg: "Backup license";       Filename: "cmd"; Parameters: "/c ""move /Y ""{code:GetQdbLicenseFileDestination}"" ""{code:GetQdbLicenseFileDestination}.bak"" """; Check: ShouldCopyNewLicense();      Flags: runascurrentuser runhidden
@@ -124,29 +125,12 @@ Components: qdbd;  StatusMsg: "Create Server Configuration"; Filename: "cmd"; Pa
 
 Components: qdbd;  StatusMsg: "Start Server";                Filename: "sc.exe"; Parameters: "start qdbd";      Flags: runhidden
 
-Components: rest; StatusMsg: "Install REST API";                Filename: "{app}\bin\qdb_rest_service.exe";     Parameters: "/install"; Flags: runascurrentuser runhidden
-
-Components: rest;  StatusMsg: "Grant access to conf directory"; Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /grant:r LocalService:(OI)(CI)RX";  Flags: runascurrentuser runhidden
-Components: rest;  StatusMsg: "Grant access to conf directory"; Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /grant:r Administrators:(OI)(CI)F"; Flags: runascurrentuser runhidden
-Components: rest;  StatusMsg: "Secure conf directory";          Filename: "{sys}\icacls.exe";  Parameters: """{app}\conf"" /inheritance:r";                    Flags: runascurrentuser runhidden
-
-Components: rest;  StatusMsg: "Grant access to log directory";  Filename: "{sys}\icacls.exe";  Parameters: """{code:GetQdbDir|log}"" /grant:r LocalService:(OI)(CI)F";      Flags: runascurrentuser runhidden
-
-Components: rest; StatusMsg: "Backup REST API Configuration";   Filename: "cmd"; Parameters: "/c ""move /Y ""{app}\conf\qdb_rest.conf"" ""{app}\conf\qdb_rest.conf.bak"" "" ";          Check: FileExists(ExpandConstant('{app}\conf\qdb_rest.conf'));                Flags: runascurrentuser runhidden 
-Components: rest; StatusMsg: "Create REST API Configuration";   Filename: "cmd"; Parameters: "/c ""copy /Y ""{app}\conf\qdb_rest.conf.sample"" ""{app}\conf\qdb_rest.conf"" "" "; AfterInstall: ConfigureQdbRestDefault(ExpandConstant('{app}\conf\qdb_rest.conf'));  Flags: runascurrentuser runhidden 
-Components: rest; StatusMsg: "Create REST API Certificate";     Filename: "{app}\bin\openssl.exe";  Parameters: "req -config ""{app}\openssl.conf"" -newkey rsa:4096 -nodes -sha512 -x509 -days 3650 -nodes -out ""{app}\conf\qdb_rest.cert.pem"" -keyout ""{app}\conf\qdb_rest.key.pem"" -subj /C=FR/L=Paris/O=Quasardb/CN=Quasardb"; Check: not FileExists(ExpandConstant('{app}\conf\qdb_rest.cert.pem')); Flags: runascurrentuser runhidden
-
-Components: rest; StatusMsg: "Start REST API";       Filename: "sc.exe"; Parameters: "start qdb_rest";  Flags: runhidden
-
 [UninstallRun]
 Components: qdbd;     StatusMsg: "Stop Server";     Filename: "sc.exe"; Parameters: "stop qdbd";                              Flags: runhidden
 Components: qdbd;     StatusMsg: "Remove Server";   Filename: "{app}\bin\qdb_service.exe";            Parameters: "/remove";  Flags: runascurrentuser runhidden
-Components: rest; StatusMsg: "Stop REST API";   Filename: "sc.exe"; Parameters: "stop qdb_rest";                          Flags: runhidden
-Components: rest; StatusMsg: "Remove REST API"; Filename: "{app}\bin\qdb_rest_service.exe";       Parameters: "/remove";  Flags: runascurrentuser runhidden
 
 [Registry]
 Components: qdbd;     Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\qdbd";       ValueType: string; ValueName: "ConfigFile"; ValueData: "{app}\conf\qdbd.conf"
-Components: rest; Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\qdb_rest";   ValueType: string; ValueName: "ConfigFile"; ValueData: "{app}\conf\qdb_rest.conf"
 
 [Icons]
 Components: utils;  Name: "{group}\quasardb shell"; Filename: "{app}\bin\qdbsh.exe"
@@ -162,10 +146,8 @@ var
   AddUserPageID: Integer;
   
   QdbSecurityPage: TInputOptionWizardPage;
-  QdbSecurityPageID: Integer;
-  
-  QdbDashboardInfoPage: TOutputMsgMemoWizardPage;
-  QdbDashboardInfoPageID: Integer;
+  { GetCustomSetupExitCode must report failures even when Setup catches a post-install exception. }
+  RestStartFailed: Boolean;
 
 function GetQdbDir(Param: string): string;
 begin
@@ -234,32 +216,11 @@ begin
     Result := '--security=false';
 end;
 
-function DashboardUrl() : string;
-begin
-  if IsSecurityEnabled() = true then
-    Result := 'https://localhost:40443'
-  else
-    Result := 'http://localhost:40080/#anonymous'
-end;
-
-function QdbDashboardInfoText() : string;
-var
-  Text: String;
-begin
-  Text := 'You are now able to access the dashboard '
-  if IsSecurityEnabled() = true then
-    Text := Text + 'with your user secret information';
-  Text := Text + ' at ' + DashboardUrl();
-  Result := Text
-end;
-
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
   if PageID = AddUserPageID then
     Result := not IsSecurityEnabled();
-  if PageID = QdbDashboardInfoPageID then
-    Result := not IsComponentSelected('rest');
 end;
 
 procedure InitializeWizard;
@@ -277,7 +238,6 @@ begin
 
   QdbSecurityPage := CreateInputOptionPage(wpSelectDir, 'Security', 'Do you want to enable security?', 'If you want to enable security, please check the box below, then click Next.', False, False)
   QdbSecurityPage.Add('Enable security')
-  QdbSecurityPageID := QdbSecurityPage.ID;
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
@@ -305,16 +265,6 @@ begin
     QdbAddUserPage.Values[0] := GetPreviousData('Username', ExpandConstant('{username}'));
   end;
 
-  if CurPageID = QdbSecurityPageID then
-  begin
-    {We create this page here because the text depends on wether or not the security is enabled}
-
-    QdbDashboardInfoPage := CreateOutputMsgMemoPage(wpInfoAfter,
-      'Information', 'Please read the following important information before continuing.',
-      'When you are ready to finish with Setup, click Next.',
-      QdbDashboardInfoText());
-    QdbDashboardInfoPageID := QdbDashboardInfoPage.ID;
-  end;
   Result := True;
 end;
 
@@ -345,7 +295,99 @@ begin
   Result := S;
 end;
 
-function ReplaceValue(const FileName, TagName, TagValue, Comma: string): Boolean;
+{ WinSW reads the XML next to its executable. Pass the local cluster keys
+  as flags so upgrades leave the operator's REST YAML intact. }
+procedure ConfigureRestService();
+var
+  FileName, Xml, LogDir: String;
+  Template: AnsiString;
+begin
+  FileName := ExpandConstant('{app}\bin\qdb_rest_service.xml');
+  if not LoadStringFromFile(FileName, Template) then
+    RaiseException('Cannot read ' + FileName);
+  Xml := Template;
+  LogDir := GetQdbDir('log');
+  StringChangeEx(LogDir, '&', '&amp;', True);
+  if StringChangeEx(Xml, '<logpath>%BASE%</logpath>', '<logpath>' + LogDir + '</logpath>', True) <> 1 then
+    RaiseException('Missing or duplicate log path in ' + FileName);
+  if IsComponentSelected('qdbd') then
+    StringChangeEx(Xml, '</service>', '<depend>qdbd</depend></service>', True);
+  if IsComponentSelected('qdbd') and IsSecurityEnabled() then
+    StringChangeEx(Xml, '</arguments>',
+      ' --cluster-public-key-file "%BASE%\..\share\qdb\cluster_public.key"' +
+      ' --cluster-user-security-file "%BASE%\..\conf\qdb_rest_private.key"</arguments>', True);
+  if not SaveStringToFile(FileName, Utf8Encode(Xml), False) then
+    RaiseException('Cannot write ' + FileName);
+end;
+
+function RestServicePath(): String;
+begin
+  Result := ExpandConstant('{app}\bin\qdb_rest_service.exe');
+end;
+
+function RestRegistered(): Boolean;
+var
+  Image: String;
+begin
+  Result := RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Services\qdb_rest', 'ImagePath', Image);
+  if Result and (CompareText(RemoveQuotes(Image), RestServicePath()) <> 0) then
+    RaiseException('Another installation owns the qdb_rest service: ' + Image);
+end;
+
+procedure RunWinSW(Wrapper, Command: String);
+var
+  Code: Integer;
+begin
+  if not Exec(Wrapper, Command, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    RaiseException('WinSW ' + Command + ' failed (error ' + IntToStr(Code) + ').');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if not IsComponentSelected('rest') then
+    Exit;
+
+  if (CurStep = ssInstall) and RestRegistered() then
+  begin
+    { The old Go service and WinSW share a service ID. Stop either with
+      the bundled wrapper before Setup replaces the installed executable. }
+    ExtractTemporaryFile('qdb_rest_service.exe');
+    ExtractTemporaryFile('qdb_rest_service.xml');
+    RunWinSW(ExpandConstant('{tmp}\qdb_rest_service.exe'), 'stopwait');
+  end;
+
+  if CurStep = ssPostInstall then
+  begin
+    { WinSW applies the account and dependency at registration. Keep the
+      old registration until Setup has copied the new files. }
+    RestStartFailed := True;
+    if RestRegistered() then
+      RunWinSW(RestServicePath(), 'uninstall');
+    RunWinSW(RestServicePath(), 'install');
+    RunWinSW(RestServicePath(), 'start');
+    RestStartFailed := False;
+  end;
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  Result := Ord(RestStartFailed);
+end;
+
+procedure CurUninstallStepChanged(CurStep: TUninstallStep);
+begin
+  if CurStep <> usUninstall then
+    Exit;
+  if not FileExists(RestServicePath()) then
+    Exit;
+  if RestRegistered() then
+  begin
+    RunWinSW(RestServicePath(), 'stopwait');
+    RunWinSW(RestServicePath(), 'uninstall');
+  end;
+end;
+
+function HasValue(const FileName, TagName: string): Boolean;
 var
   I: Integer;
   Tag: string;
@@ -353,7 +395,6 @@ var
   TagPos: Integer;
   FileLines: TStringList;
 begin
-  StringChangeEx(TagValue, '\', '/', True);
   Result := False;
   FileLines := TStringList.Create;
   try
@@ -366,10 +407,6 @@ begin
       if TagPos > 0 then
       begin
         Result := True;
-        Delete(Line, TagPos, MaxInt);
-        Line := Line + '"' + TagName + '": "' + TagValue + '"' + Comma;
-        FileLines[I] := Line;
-        FileLines.SaveToFile(FileName);
         Break;
       end;
     end;
@@ -378,52 +415,7 @@ begin
   end;
 end;
 
-function HasValue(const FileName, TagName, Comma: string): Boolean;
-var
-  I: Integer;
-  Tag: string;
-  Line: string;
-  TagPos: Integer;
-  FileLines: TStringList;
-begin
-  Result := False;
-  FileLines := TStringList.Create;
-  try
-    Tag := '"' + TagName + '"';
-    FileLines.LoadFromFile(FileName);
-    for I := 0 to FileLines.Count - 1 do
-    begin
-      Line := FileLines[I];
-      TagPos := Pos(Tag, Line);
-      if TagPos > 0 then
-      begin
-        Result := True;
-        Break;
-      end;
-    end;
-  finally
-    FileLines.Free;
-  end;
-end;
-
-procedure ConfigureQdbRestDefault(FileName: String);
-begin
-  if IsSecurityEnabled() = true then
-  begin
-    ReplaceValue(FileName, 'cluster_public_key_file', ExpandConstant('{app}\share\qdb\cluster_public.key'), ',')
-    ReplaceValue(FileName, 'rest_private_key_file', ExpandConstant('{app}\conf\qdb_rest_private.key'), ',')
-  end
-  else
-  begin
-      ReplaceValue(FileName, 'cluster_public_key_file', '', ',')
-  end;
-  ReplaceValue(FileName, 'tls_certificate', ExpandConstant('{app}\conf\qdb_rest.cert.pem'), ',')
-  ReplaceValue(FileName, 'tls_key', ExpandConstant('{app}\conf\qdb_rest.key.pem'), ',')
-  ReplaceValue(FileName, 'log', GetQdbDir('log') + '\qdb_rest.log', ',')
-  ReplaceValue(FileName, 'assets', ExpandConstant('{app}\assets'), ',')
-end;
-
-procedure AddUser(Username: String; uid: Integer);
+procedure EnsureUser(Username: String; uid: Integer);
 var
   ResultCode: Integer;
   ConfDir: String;
@@ -432,43 +424,28 @@ var
   Params: String;
 begin
   ConfDir :=  ExpandConstant('{app}\conf\');
-  UsersFile := '"' + ConfDir + 'users.conf"';
+  UsersFile := ConfDir + 'users.conf';
+  if FileExists(UsersFile) and HasValue(UsersFile, Username) then
+    Exit;
+  UsersFile := '"' + UsersFile + '"';
   UserPrivateKeyFile := '"' + ConfDir + Username + '_private.key"';
-  Params := '-u ' + Username + ' --uid=' + IntToStr(uid) + ' --superuser=0 --privileges=16894 -p ' + UsersFile + ' -s ' + UserPrivateKeyFile;
-  Exec(ExpandConstant('{app}\bin\qdb_user_add.exe'), Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Params := '-u "' + Username + '" --uid=' + IntToStr(uid) + ' --superuser=0 --privileges=16894 -p ' + UsersFile + ' -s ' + UserPrivateKeyFile;
+  if not Exec(ExpandConstant('{app}\bin\qdb_user_add.exe'), Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+     or (ResultCode <> 0) then
+    RaiseException('Cannot create cluster user ' + Username + ' (error ' + IntToStr(ResultCode) + ').');
 end;
 
 procedure AddUsers();
-var
-  uid: Integer;
-  user: String;
-  usersFile: String;
 begin
-  if IsSecurityEnabled() = true then
+  if not IsSecurityEnabled() then
+    Exit;
+  if IsComponentSelected('utils') then
+    EnsureUser('qdbsh', 3);
+  if IsComponentSelected('rest') then
   begin
-    uid := StrToInt(GetPreviousData('UID', IntToStr(10)));
-    user := QdbAddUserPage.Values[0];
-    usersFile := ExpandConstant('{app}\conf\users.conf')
-    if FileExists(usersFile) then
-    begin
-      if HasValue(usersFile, 'qdbsh', ',') = false then
-      begin
-        AddUser('qdbsh', 3);
-      end;
-      if HasValue(usersFile, 'qdb_rest', ',') = false then
-      begin
-        AddUser('qdb_rest', 4);
-      end;
-      if HasValue(usersFile, user, ',') = false then
-      begin
-        AddUser(user, uid);
-      end;
-    end
-    else
-    begin
-      AddUser('qdbsh', 3);
-      AddUser('qdb_rest', 4);
-      AddUser(user, uid);
-    end;
+    EnsureUser('qdb_rest', 4);
+    if not FileExists(ExpandConstant('{app}\conf\qdb_rest_private.key')) then
+      RaiseException('Missing REST user security file qdb_rest_private.key');
   end;
+  EnsureUser(QdbAddUserPage.Values[0], StrToInt(GetPreviousData('UID', '10')));
 end;
