@@ -148,6 +148,8 @@ var
   QdbSecurityPage: TInputOptionWizardPage;
   { GetCustomSetupExitCode must report failures even when Setup catches a post-install exception. }
   RestStartFailed: Boolean;
+  { DeinitializeSetup runs even when a failed file copy skips ssPostInstall. }
+  RestartRestOnRollback: Boolean;
 
 function GetQdbDir(Param: string): string;
 begin
@@ -247,7 +249,12 @@ begin
   SetPreviousData(PreviousDataKey, 'DbDir', QdbDirPage.Values[0]);
   SetPreviousData(PreviousDataKey, 'LogDir', QdbDirPage.Values[1]);
   SetPreviousData(PreviousDataKey, 'LicenseFile', GetQdbLicenseFileDestination(''));
-  SetPreviousData(PreviousDataKey, 'SecurityEnabled', SetSecurity());
+  { Only a server install rewrites qdbd.conf. Keep its security setting
+    across custom upgrades that leave the server in place. }
+  if IsComponentSelected('qdbd') then
+    SetPreviousData(PreviousDataKey, 'SecurityEnabled', SetSecurity())
+  else
+    SetPreviousData(PreviousDataKey, 'SecurityEnabled', GetPreviousData('SecurityEnabled', 'False'));
   SetPreviousData(PreviousDataKey, 'Username', QdbAddUserPage.Values[0]);
   
   uid := StrToInt(GetPreviousData('UID', IntToStr(10))) + 1;
@@ -295,12 +302,21 @@ begin
   Result := S;
 end;
 
+function LocalServerInstalled(): Boolean;
+var
+  ConfigFile: String;
+begin
+  Result := RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Services\qdbd', 'ConfigFile', ConfigFile)
+    and (CompareText(ConfigFile, ExpandConstant('{app}\conf\qdbd.conf')) = 0);
+end;
+
 { WinSW reads the XML next to its executable. Pass the local cluster keys
   as flags so upgrades leave the operator's REST YAML intact. }
 procedure ConfigureRestService();
 var
   FileName, Xml, LogDir: String;
   Template: AnsiString;
+  LocalServer, UseClusterKeys: Boolean;
 begin
   FileName := ExpandConstant('{app}\bin\qdb_rest_service.xml');
   if not LoadStringFromFile(FileName, Template) then
@@ -310,9 +326,24 @@ begin
   StringChangeEx(LogDir, '&', '&amp;', True);
   if StringChangeEx(Xml, '<logpath>%BASE%</logpath>', '<logpath>' + LogDir + '</logpath>', True) <> 1 then
     RaiseException('Missing or duplicate log path in ' + FileName);
+
+  { A REST-only upgrade replaces the XML but leaves qdbd and its keys
+    untouched. Only reuse credentials from this installation. }
   if IsComponentSelected('qdbd') then
+  begin
+    LocalServer := True;
+    UseClusterKeys := IsSecurityEnabled();
+  end
+  else
+  begin
+    LocalServer := LocalServerInstalled();
+    UseClusterKeys := LocalServer and GetSecurity()
+      and FileExists(ExpandConstant('{app}\conf\qdb_rest_private.key'))
+      and FileExists(ExpandConstant('{app}\share\qdb\cluster_public.key'));
+  end;
+  if LocalServer then
     StringChangeEx(Xml, '</service>', '<depend>qdbd</depend></service>', True);
-  if IsComponentSelected('qdbd') and IsSecurityEnabled() then
+  if UseClusterKeys then
     StringChangeEx(Xml, '</arguments>',
       ' --cluster-public-key-file "%BASE%\..\share\qdb\cluster_public.key"' +
       ' --cluster-user-security-file "%BASE%\..\conf\qdb_rest_private.key"</arguments>', True);
@@ -342,6 +373,18 @@ begin
     RaiseException('WinSW ' + Command + ' failed (error ' + IntToStr(Code) + ').');
 end;
 
+function RestServiceRunning(): Boolean;
+var
+  Locator, Services, Service, Properties, State: Variant;
+begin
+  Locator := CreateOleObject('WbemScripting.SWbemLocator');
+  Services := Locator.ConnectServer('.', 'root\cimv2');
+  Service := Services.Get('Win32_Service.Name="qdb_rest"');
+  Properties := Service.Properties_;
+  State := Properties.Item('State');
+  Result := State.Value = 'Running';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if not IsComponentSelected('rest') then
@@ -353,6 +396,7 @@ begin
       the bundled wrapper before Setup replaces the installed executable. }
     ExtractTemporaryFile('qdb_rest_service.exe');
     ExtractTemporaryFile('qdb_rest_service.xml');
+    RestartRestOnRollback := RestServiceRunning();
     RunWinSW(ExpandConstant('{tmp}\qdb_rest_service.exe'), 'stopwait');
   end;
 
@@ -360,12 +404,32 @@ begin
   begin
     { WinSW applies the account and dependency at registration. Keep the
       old registration until Setup has copied the new files. }
+    RestartRestOnRollback := False;
     RestStartFailed := True;
     if RestRegistered() then
       RunWinSW(RestServicePath(), 'uninstall');
     RunWinSW(RestServicePath(), 'install');
     RunWinSW(RestServicePath(), 'start');
     RestStartFailed := False;
+  end;
+end;
+
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+begin
+  if not RestartRestOnRollback then
+    Exit;
+
+  { Setup rolls back files but cannot undo stopwait. Ask Windows to
+    start the registered service so the old Go wrapper works too. }
+  try
+    if RestRegistered() and FileExists(RestServicePath()) then
+      if not Exec(ExpandConstant('{sys}\sc.exe'), 'start qdb_rest', '', SW_HIDE,
+                  ewWaitUntilTerminated, Code) or (Code <> 0) then
+        Log('Cannot restart qdb_rest after rollback (error ' + IntToStr(Code) + ').');
+  except
+    Log('Cannot restart qdb_rest after rollback: ' + GetExceptionMessage());
   end;
 end;
 
