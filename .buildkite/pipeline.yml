@@ -1,0 +1,47 @@
+env:
+  CERTIFICATE_PATH: "./qdb-code-signing/quasardb inc_.crt"
+  WINSW_PATH: "$$QDB_CICD_AGENT_WINSW"
+
+steps:
+  - step_id: package
+    label: Package
+    matrix:
+      setup:
+        platform: [windows-amd64-haswell, windows-amd64-core2]
+        # Only release builds are packaged.
+        build_type: [Release]
+    agents: { queue: sign-windows }
+    env:
+      CMAKE_BUILD_TYPE: "{{matrix.build_type}}"
+    commands:
+      - echo "+++ Prepare WinSW"
+      - powershell -file scripts\cicd\prepare_winsw.ps1
+      - echo "+++ Sign packages"
+      - powershell -file qdb-code-signing\windows_package_sign.ps1
+      - echo "+++ Build installer"
+      - powershell -file scripts\cicd\build_installer.ps1
+      - echo "+++ Sign installer"
+      - powershell -file qdb-code-signing\windows_installer_sign.ps1
+      - echo "+++ Verify package and installer signatures"
+      - powershell -Command ".\scripts\cicd\verify_signature.ps1 -Path '*.exe','qdb\bin\*.exe','qdb\bin\*.dll'"
+    plugins:
+      - bureau14/qdb-artifacts#master:
+          download:
+            projects:
+              - project_id: qdb-pkg-archives
+                step: [api, server, utils, rest, odbc]
+                files: ["*.zip"]
+                exclude: ["*nats*.zip"]
+                output-dir: .
+              # qdb-code-signing uploads one variant, build, not one per platform.
+              - project_id: qdb-code-signing
+                latest: true
+                variant: build
+                step: build
+                clean: true
+                files: ["qdb-code-signing.tar.gz"]
+                extract: true
+                output-dir: qdb-code-signing
+          upload:
+            files: ["*.exe"]
+          promote: {}
