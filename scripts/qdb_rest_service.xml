@@ -1,0 +1,14 @@
+<service>
+  <id>qdb_rest</id>
+  <name>QuasarDB REST API</name>
+  <description>Provides REST API access to QuasarDB.</description>
+  <executable>%BASE%\qdb_rest.exe</executable>
+  <arguments>--config "%BASE%\..\conf\qdb_rest.yaml"</arguments>
+  <startmode>Automatic</startmode>
+  <serviceaccount>
+    <domain>NT AUTHORITY</domain>
+    <user>LocalService</user>
+  </serviceaccount>
+  <logpath>%BASE%</logpath>
+  <log mode="roll"/>
+</service>
